@@ -57,10 +57,11 @@ async function request(path, { method = 'GET', body, auth = 'wait', signal } = {
   // 401 自救（2026-10-22）：Flutter 侧可能已经换了新凭证，但 H5 缓存着旧的
   // （登录/续期后页面不重载，_authTokenCache 一直是旧值 → 写操作永远 401）。
   // 这里强制刷新一次凭证并重试一次；拿到的还是同一个值就不重试，避免无意义请求。
-  if (res.status === 401 && auth === 'wait') {
+  if (res.status === 401) {
     let fresh = ''
     try { fresh = await bridge.getAuthToken({ forceRefresh: true }) } catch (e) { fresh = '' }
-    if (fresh && fresh !== tk) {
+    // 读接口（peek）不重试，避免拖慢首屏；但同样清掉过期缓存，下次请求自动换新票。
+    if (auth === 'wait' && fresh && fresh !== tk) {
       headers.Authorization = 'Bearer ' + fresh
       res = await fetch(FEED_API + path, {
         method,

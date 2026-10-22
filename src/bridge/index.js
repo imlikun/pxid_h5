@@ -390,9 +390,18 @@ let _authTokenCache = ''
 let _authTokenPromise = null
 let _authTokenBridge = null
 let _authTokenRevision = 0
+// 2026-10-22：ToC 受限 token 有效期只有 30 分钟（换票接口 expiresIn=1800）。
+// 旧逻辑拿到就永久缓存，超过 30 分钟后网页还攥着过期票 → 全站「账号未登录」。
+// 这里提前 5 分钟失效，主动重新向 App 取票。
+let _authTokenAt = 0
+const AUTH_TOKEN_TTL_MS = 25 * 60 * 1000
+function authTokenFresh() {
+  return !!_authTokenCache && (Date.now() - _authTokenAt) < AUTH_TOKEN_TTL_MS
+}
 
 function resetAuthToken() {
   _authTokenCache = ''
+  _authTokenAt = 0
   _authTokenPromise = null
   _authTokenBridge = window.PXIDBridge
   _authTokenRevision++
@@ -406,7 +415,7 @@ function syncAuthBridge() {
 // 同步读已就绪的 token（不发起任何桥调用/网络请求）
 export function peekAuthToken() {
   syncAuthBridge()
-  return _authTokenCache || ''
+  return authTokenFresh() ? _authTokenCache : ''
 }
 
 // 等 token 就绪，最多等 ms 毫秒；超时返回当前已就绪值（可能为空串）。
@@ -417,7 +426,7 @@ export function peekAuthToken() {
 //    个性化状态（点赞/收藏）另有 checkFavorite / checkFollow 兜底。
 export function authTokenReady(ms = 80) {
   syncAuthBridge()
-  if (_authTokenCache) return Promise.resolve(_authTokenCache)
+  if (authTokenFresh()) return Promise.resolve(_authTokenCache)
   return Promise.race([
     _loadAuthToken(),
     new Promise((resolve) => setTimeout(() => resolve(_authTokenCache || ''), ms)),
@@ -437,7 +446,7 @@ function normalizeAuthToken(v) {
 async function _loadAuthToken(forceRefresh = false) {
   syncAuthBridge()
   if (forceRefresh) resetAuthToken()
-  if (_authTokenCache) return _authTokenCache
+  if (authTokenFresh()) return _authTokenCache
   if (_authTokenPromise) return _authTokenPromise
   const revision = _authTokenRevision
   const nativeBridge = window.PXIDBridge
@@ -463,6 +472,7 @@ async function _loadAuthToken(forceRefresh = false) {
     }
     if (revision !== _authTokenRevision || nativeBridge !== window.PXIDBridge) return _loadAuthToken()
     _authTokenCache = token
+    _authTokenAt = Date.now()
     return token
   })().finally(() => { if (_authTokenPromise === pending) _authTokenPromise = null })
   _authTokenPromise = pending
