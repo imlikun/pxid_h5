@@ -177,7 +177,13 @@ function errorMessage(error, fallback) {
 // Native information is merged only within the current, verified account load.
 async function mergeNativeProfile(profile, revision, signal) {
   if (!bridge.isNative()) return profile
-  const native = await bridge.getUserInfo().catch(() => null)
+  // 🔴 2026-10-22：桥调用可能挂死（返回的 Promise 永不 resolve），
+  // 而这里是 refreshProfile 的最后一个 await —— 一挂住，profileLoading 永远是 true，
+  // 页面就一直显示「加载中…」。加 3s 超时兜底，超时按"没有原生信息"处理。
+  const native = await Promise.race([
+    bridge.getUserInfo().catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), 3000)),
+  ])
   if (!active || revision !== profileRevision || !native) return profile
   const nativeMember = String(native.memberUserId || native.member_user_id || '')
   if ((nativeMember && nativeMember !== String(profile.memberUserId || ''))
@@ -555,4 +561,14 @@ onUnmounted(() => {
 .fade-leave-active { transition: opacity 0.2s ease; }
 .fade-enter-from,
 .fade-leave-to { opacity: 0; }
+
+/* 折叠屏 / 大屏（≥600px，如 iPhone Duo 内屏 750）：资料卡、四宫格、内容列表
+   收进舒适宽度并居中。手机态完全不进入这段，左右 16px 边距保持原样。 */
+@media (min-width: 600px) {
+  .u-head, .u-grid, .u-body {
+    max-width: var(--content-max, 680px);
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
 </style>
